@@ -1,0 +1,16 @@
+{
+  "name": "ustreamusradio-streamer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Streams the audio from the UstreamUs Radio studio app to your Icecast stream server.",
+  "main": "streamer.js",
+  "scripts": {
+    "start": "node streamer.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
