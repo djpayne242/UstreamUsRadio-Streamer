@@ -2,11 +2,13 @@
 
 Takes the audio playing in the UstreamUs Radio studio app and serves it as a live MP3 stream that the WordPress player (UstreamUs Radio Player plugin) plays.
 
-## Easiest start (Mac)
+## Easiest start (Mac and Windows)
 
-In the app open **Settings → Live → Easiest way to start the stream**, press **Copy start command**, then paste it in Terminal and press Enter. The command downloads this streamer, installs everything it needs (Node.js, ffmpeg and cloudflared) and starts it.
+In the app open **Settings → Live → Start the stream** and press **Download for Mac (.zip)** or **Download for Windows (.zip)**. Unzip it, then double-click **Start Streamer** (on Mac the first time: right-click → Open). It installs everything it needs (Node.js, ffmpeg, cloudflared) and starts.
 
 When it starts it opens a public https address (`https://....trycloudflare.com/stream`) and saves it as the Stream URL in the app, so your website player plays it with no extra setup. Then press **Broadcast** in the Control Room.
+
+From Terminal you can also run the one-line command shown in Settings → Live.
 
 ## How it works
 
