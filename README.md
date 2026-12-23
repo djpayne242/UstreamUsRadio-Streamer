@@ -1,18 +1,18 @@
 # UstreamUs Radio Streamer
 
-Takes the audio playing in the UstreamUs Radio studio app and streams it to your Icecast server, so listeners can play it on ustreamusradio.live.
+Takes the audio playing in the UstreamUs Radio studio app and serves it as a live MP3 stream that the WordPress player (UstreamUs Radio Player plugin) plays.
 
 ## How it works
 
 1. The studio app captures the audio it is playing and sends it over a WebSocket to this streamer.
-2. The streamer converts it to MP3 with ffmpeg and sends it to your Icecast / AzuraCast source mount.
-3. The website player (WordPress plugin "UstreamUs Radio Player") plays that stream.
+2. The streamer converts it to MP3 with ffmpeg and serves it at `http://localhost:8787/stream`.
+3. Optionally it can also push the same MP3 to an Icecast / AzuraCast source mount (set `STREAM_URL` in `.env`).
+4. The WordPress player plays the stream URL and shows what is on air.
 
 ## Requirements
 
 - Node.js 18 or newer
 - ffmpeg installed and available on the PATH (`ffmpeg -version` should work)
-- An Icecast / AzuraCast stream server and its source password
 
 ## Setup
 
@@ -20,16 +20,27 @@ Takes the audio playing in the UstreamUs Radio studio app and streams it to your
    ```
    npm install
    ```
-2. Copy `.env.example` to `.env` and fill in your stream server details:
-   - `STREAM_URL` - the source address of your stream, e.g. `http://ustreamusradio.live:8000/stream`
-   - `SOURCE_USER` - usually `source`
-   - `SOURCE_PASSWORD` - your Icecast source password
+2. (Optional) Copy `.env.example` to `.env` and adjust `PORT` or add an Icecast `STREAM_URL`.
 3. Start the streamer:
    ```
    npm start
    ```
-   It listens on `ws://localhost:8787` (change `PORT` in `.env` if needed).
-4. In the UstreamUs Radio app, open **Settings -> Stream relay** and set **Broadcast relay address** to `ws://localhost:8787`.
-5. In the Control Room, press **Broadcast** in the Live Feed panel. The audio playing in the studio is now on your stream.
+4. In the UstreamUs Radio app, open **Settings -> Stream relay**:
+   - **Broadcast relay address**: `ws://localhost:8787`
+   - **Stream URL**: `http://localhost:8787/stream`
+5. In the Control Room, press **Broadcast** in the Live panel. The audio playing in the studio is now on the stream.
+6. In WordPress, the player plugin reads the Stream URL from the app automatically. Or paste `http://localhost:8787/stream` into **UstreamUsRadio -> Player Settings -> Stream URL**.
 
-Press **Stop** to end the broadcast. Keep this window open while broadcasting.
+Press **Stop** to end the broadcast. Keep the streamer window open while broadcasting.
+
+## Addresses
+
+| What | Address |
+| --- | --- |
+| Broadcast relay address (studio app) | `ws://localhost:8787` |
+| Stream URL (listeners, WordPress plugin) | `http://localhost:8787/stream` |
+| Status (JSON) | `http://localhost:8787/status` |
+
+## Public website
+
+Browsers block an `http` stream on an `https` WordPress site, and `localhost` only works on the computer running the streamer. To play the stream on a public site, run the streamer on your server (for example `ustreamusradio.live`) behind HTTPS and use `https://ustreamusradio.live/stream` as the Stream URL in both the app and the plugin.
