@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: UstreamUsRadio Player 1.0.0
- * Description: Live player for UstreamUsRadio: sticky bottom bar, big play button and now-playing straight from the station app.
- * Version: 1.0.0
+ * Plugin Name: UstreamUsRadio Player
+ * Description: Live player for UstreamUsRadio: stream settings in the WordPress backend, sticky bottom bar, big play button and now-playing straight from the station app.
+ * Version: 1.1.0
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: UstreamUs Radio
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
 class UstreamusRadio_Player
 {
     const OPTION = 'ustreamus_radio_player';
-    const VERSION = '1.0.0';
+    const VERSION = '1.1.0';
     const DEFAULT_APP = 'https://stream-pro-radio.base44.app';
 
     public static function init()
@@ -45,6 +45,15 @@ class UstreamusRadio_Player
 
     public static function adminMenu()
     {
+        add_menu_page(
+            'UstreamUsRadio',
+            'UstreamUsRadio',
+            'manage_options',
+            'ustreamusradio-player',
+            array(__CLASS__, 'settingsPage'),
+            'dashicons-format-audio',
+            58
+        );
         add_options_page(
             'UstreamUsRadio Player',
             'UstreamUsRadio Player',
@@ -74,6 +83,56 @@ class UstreamusRadio_Player
         );
     }
 
+    // Reads the station app's public now-playing feed (also carries the app's Stream URL).
+    public static function fetchNow($appUrl)
+    {
+        if (!$appUrl) {
+            return array('error' => 'No station app address set.');
+        }
+        $res = wp_remote_get(untrailingslashit($appUrl) . '/api/public-routes/now', array(
+            'timeout' => 8,
+            'redirection' => 3,
+        ));
+        if (is_wp_error($res)) {
+            return array('error' => $res->get_error_message());
+        }
+        $code = (int) wp_remote_retrieve_response_code($res);
+        if ($code < 200 || $code >= 300) {
+            return array('error' => 'HTTP ' . $code);
+        }
+        $data = json_decode(wp_remote_retrieve_body($res), true);
+        if (!is_array($data)) {
+            return array('error' => 'Unexpected answer from the app.');
+        }
+        return $data;
+    }
+
+    // Checks that the stream address answers in the browser (HTTP status and type).
+    public static function probeStream($url)
+    {
+        if (!$url) {
+            return array('ok' => false, 'msg' => 'No stream address set.');
+        }
+        $args = array('timeout' => 6, 'redirection' => 3, 'headers' => array('Icy-MetaData' => '0'));
+        $res = wp_remote_head($url, $args);
+        $code = is_wp_error($res) ? 0 : (int) wp_remote_retrieve_response_code($res);
+        if (is_wp_error($res) || $code === 405 || $code === 501 || $code === 0) {
+            // Some Icecast/Shoutcast mounts refuse HEAD: pull the first kilobyte instead.
+            $args['limit_response_size'] = 1024;
+            $res = wp_remote_get($url, $args);
+        }
+        if (is_wp_error($res)) {
+            return array('ok' => false, 'msg' => $res->get_error_message());
+        }
+        $code = (int) wp_remote_retrieve_response_code($res);
+        $type = (string) wp_remote_retrieve_header($res, 'content-type');
+        return array(
+            'ok' => $code >= 200 && $code < 400,
+            'code' => $code,
+            'type' => $type,
+        );
+    }
+
     public static function settingsPage()
     {
         if (!current_user_can('manage_options')) {
@@ -81,27 +140,38 @@ class UstreamusRadio_Player
         }
         $s = self::settings();
         $opt = self::OPTION;
+        $now = self::fetchNow($s['app_url']);
+        $appStream = (!empty($now['streamUrl']) && is_string($now['streamUrl'])) ? $now['streamUrl'] : '';
+        $effective = $s['stream_url'] !== '' ? $s['stream_url'] : $appStream;
+        $probe = $effective ? self::probeStream($effective) : null;
+        $siteHttps = (is_ssl() || stripos(get_option('siteurl'), 'https://') === 0);
         ?>
         <div class="wrap">
-            <h1>UstreamUsRadio Player 1.0.0</h1>
-            <p>The sticky player bar and the big play button. It reads the stream address and now-playing from your station app.</p>
+            <h1>UstreamUsRadio Player <?php echo esc_html(self::VERSION); ?></h1>
+            <p>The stream settings for the player on your website. The player bar, the big play button and the shortcode all play the stream set here (or the Stream URL saved in the app).</p>
+
             <form method="post" action="options.php">
                 <?php settings_fields('ustreamusradio_player'); ?>
+                <h2>Stream &amp; connection</h2>
                 <table class="form-table" role="presentation">
+                    <tr>
+                        <th scope="row"><label for="usrp-stream">Stream URL</label></th>
+                        <td>
+                            <input id="usrp-stream" class="large-text" type="url" name="<?php echo esc_attr($opt); ?>[stream_url]" value="<?php echo esc_attr($s['stream_url']); ?>" placeholder="https://ustreamusradio.live:8000/stream" />
+                            <p class="description">The Icecast or Shoutcast mount the player plays. Leave empty to use the Stream URL saved in the station app (Settings → Live → Stream URL).</p>
+                        </td>
+                    </tr>
                     <tr>
                         <th scope="row"><label for="usrp-app">Station app address</label></th>
                         <td>
-                            <input id="usrp-app" class="regular-text" type="url" name="<?php echo esc_attr($opt); ?>[app_url]" value="<?php echo esc_attr($s['app_url']); ?>" placeholder="https://stream-pro-radio.base44.app" />
-                            <p class="description">Address of your UstreamUsRadio app. The player asks it for the stream address and what is playing.</p>
+                            <input id="usrp-app" class="large-text" type="url" name="<?php echo esc_attr($opt); ?>[app_url]" value="<?php echo esc_attr($s['app_url']); ?>" placeholder="https://stream-pro-radio.base44.app" />
+                            <p class="description">Connects the player to your UstreamUsRadio app: it asks the app what is playing, the recently played list, and the app's Stream URL when the field above is empty.</p>
                         </td>
                     </tr>
-                    <tr>
-                        <th scope="row"><label for="usrp-stream">Stream address</label></th>
-                        <td>
-                            <input id="usrp-stream" class="regular-text" type="url" name="<?php echo esc_attr($opt); ?>[stream_url]" value="<?php echo esc_attr($s['stream_url']); ?>" placeholder="http://ustreamusradio.live:8000/stream" />
-                            <p class="description">Optional. Leave empty to use the Stream URL saved in the app settings.</p>
-                        </td>
-                    </tr>
+                </table>
+
+                <h2>Player</h2>
+                <table class="form-table" role="presentation">
                     <tr>
                         <th scope="row"><label for="usrp-accent">Player colour</label></th>
                         <td>
@@ -118,6 +188,74 @@ class UstreamusRadio_Player
                 </table>
                 <?php submit_button(); ?>
             </form>
+
+            <h2>Connection status</h2>
+            <table class="widefat striped" style="max-width:820px">
+                <tbody>
+                    <tr>
+                        <th style="width:220px">Station app</th>
+                        <td>
+                            <?php if (!empty($now['error'])) { ?>
+                                <span style="color:#b32d2e">Not reachable: <?php echo esc_html($now['error']); ?></span>
+                            <?php } else { ?>
+                                <span style="color:#007a33">Connected</span>
+                                <?php if (!empty($now['station']['name'])) { ?>
+                                    &middot; Station: <strong><?php echo esc_html($now['station']['name']); ?></strong>
+                                <?php } ?>
+                                <?php if (!empty($now['track']['title'])) { ?>
+                                    &middot; Now playing: <?php echo esc_html($now['track']['title']); ?>
+                                <?php } ?>
+                            <?php } ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Stream URL in the app</th>
+                        <td>
+                            <?php if ($appStream) { ?>
+                                <code><?php echo esc_html($appStream); ?></code>
+                            <?php } else { ?>
+                                Not set in the app. Add one in the app under Settings → Live → Stream URL, or set the Stream URL above.
+                            <?php } ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Stream the player plays</th>
+                        <td>
+                            <?php if ($effective) { ?>
+                                <code><?php echo esc_html($effective); ?></code>
+                                <em>(<?php echo $s['stream_url'] !== '' ? 'set here in WordPress' : 'from the app'); ?>)</em>
+                            <?php } else { ?>
+                                <span style="color:#b32d2e">No stream address yet.</span>
+                            <?php } ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Stream check</th>
+                        <td>
+                            <?php if (!$probe) { ?>
+                                Set a Stream URL above to check it.
+                            <?php } elseif (!empty($probe['ok'])) { ?>
+                                <span style="color:#007a33">Reachable</span> &middot; HTTP <?php echo esc_html($probe['code']); ?><?php echo !empty($probe['type']) ? ' &middot; ' . esc_html($probe['type']) : ''; ?>
+                            <?php } else { ?>
+                                <span style="color:#b32d2e">Not reachable<?php echo isset($probe['code']) && $probe['code'] ? ' (HTTP ' . esc_html($probe['code']) . ')' : ''; ?>: <?php echo esc_html(isset($probe['msg']) ? $probe['msg'] : 'no answer'); ?></span>
+                            <?php } ?>
+                        </td>
+                    </tr>
+                    <?php if ($effective && $siteHttps && stripos($effective, 'http://') === 0) { ?>
+                        <tr>
+                            <th>Mixed content</th>
+                            <td><span style="color:#b32d2e">This site is https, so browsers block an http stream. Use an https stream address.</span></td>
+                        </tr>
+                    <?php } ?>
+                </tbody>
+            </table>
+
+            <?php if ($effective && !($siteHttps && stripos($effective, 'http://') === 0)) { ?>
+                <h2>Hear it</h2>
+                <p>Press play to check the stream in this browser:</p>
+                <audio controls preload="none" src="<?php echo esc_attr($effective); ?>" style="width:100%;max-width:560px"></audio>
+            <?php } ?>
+
             <h2>Shortcode</h2>
             <p>Place the player bar inside a page with <code>[ustreamus_player]</code>. Any element with the attribute <code>data-usrp-toggle</code> starts and stops the stream (the theme's big play button uses it).</p>
         </div>
