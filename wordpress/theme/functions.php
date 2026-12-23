@@ -3,7 +3,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('USTREAMUS_THEME_VERSION', '1.0.0');
+define('USTREAMUS_THEME_VERSION', '1.0.1');
 
 function ustreamus_setup()
 {
