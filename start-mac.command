@@ -31,23 +31,8 @@ if ! command -v node >/dev/null 2>&1; then
   fi
 fi
 
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "ffmpeg was not found on this Mac."
-  if command -v brew >/dev/null 2>&1; then
-    read -r -p "Install ffmpeg now with Homebrew? (y/N) " ans
-    if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
-      brew install ffmpeg
-    fi
-  fi
-  if ! command -v ffmpeg >/dev/null 2>&1; then
-    echo "Install ffmpeg (for example: brew install ffmpeg), then run this file again."
-    pause
-    exit 1
-  fi
-fi
-
 if [ ! -d node_modules ]; then
-  echo "Installing dependencies..."
+  echo "Installing dependencies (ffmpeg comes bundled)..."
   npm install || { pause; exit 1; }
 fi
 

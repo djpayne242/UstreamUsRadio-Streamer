@@ -7,15 +7,11 @@
  * WordPress player (and any web player) can play.
  *
  *   Broadcast relay address (in the app):  ws://localhost:8787
- *   Stream URL (in the app + plugin):      http://localhost:8787/stream
+ *   Stream URL (local):                    http://localhost:8787/stream
  *
- * Optional: set STREAM_URL in .env to also push the MP3 to an Icecast /
- * AzuraCast source mount. Leave it empty to use the built-in stream only.
- *
- * 1. npm install
- * 2. npm start
- * 3. In the app: Settings -> Stream relay -> Broadcast relay address ws://localhost:8787
- * 4. Press Broadcast in the Control Room's Live panel.
+ * When cloudflared is available the streamer also opens a public https
+ * address (https://....trycloudflare.com/stream) and saves it as the
+ * Stream URL in the app, so the website player connects automatically.
  */
 
 const { spawn } = require("node:child_process");
@@ -55,9 +51,26 @@ const SOURCE_USER = (process.env.SOURCE_USER || "source").trim();
 const SOURCE_PASSWORD = (process.env.SOURCE_PASSWORD || "").trim();
 const BITRATE = (process.env.BITRATE || "128k").trim();
 const STATION_NAME = (process.env.STATION_NAME || "UstreamUs Radio").trim();
+const APP_URL = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+const RELAY_TOKEN = (process.env.RELAY_TOKEN || "").trim();
+const TUNNEL = (process.env.TUNNEL || "auto").trim().toLowerCase();
+
+function resolveFfmpeg() {
+  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
+  try {
+    const bundled = require("ffmpeg-static");
+    if (bundled && fs.existsSync(bundled)) return bundled;
+  } catch (e) {}
+  return "ffmpeg";
+}
+
+const FFMPEG = resolveFfmpeg();
 
 const listeners = new Set();
 let onAir = false;
+let publicUrl = "";
+let registered = false;
+let tunnelProc = null;
 
 function sendAudio(chunk) {
   onAir = true;
@@ -147,6 +160,8 @@ const server = http.createServer((req, res) => {
         listeners: listeners.size,
         bitrate: BITRATE,
         stream: "http://localhost:" + PORT + "/stream",
+        public_stream: publicUrl ? publicUrl + "/stream" : "",
+        app_connected: registered,
         icecast: Boolean(ICECAST_URL),
       })
     );
@@ -159,11 +174,74 @@ const server = http.createServer((req, res) => {
       "<body style=\"font-family:system-ui;background:#111;color:#eee;padding:32px\">" +
       "<h1>" + STATION_NAME + " Streamer</h1>" +
       "<p>Stream URL: <code>http://localhost:" + PORT + "/stream</code></p>" +
+      (publicUrl ? "<p>Public stream URL: <code>" + publicUrl + "/stream</code></p>" : "") +
       "<p>Broadcast relay address: <code>ws://localhost:" + PORT + "</code></p>" +
       "<p><audio controls src=\"/stream\" style=\"width:100%;max-width:480px\"></audio></p>" +
       "</body>"
   );
 });
+
+async function registerPublicStream() {
+  if (!publicUrl || !APP_URL || !RELAY_TOKEN) return;
+  const streamUrl = publicUrl + "/stream";
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const res = await fetch(APP_URL + "/api/public-routes/streamer-register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: RELAY_TOKEN, stream_url: streamUrl }),
+      });
+      if (res.ok) {
+        registered = true;
+        console.log("[app] Stream URL saved in the app: " + streamUrl);
+        console.log("[app] The website player will use this public address automatically.");
+        return;
+      }
+      if (res.status === 403 || res.status === 404) {
+        console.log("[app] The app did not accept the streamer connection. Copy a fresh start command from Settings -> Live.");
+        return;
+      }
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+function startTunnel() {
+  if (TUNNEL === "off") return;
+  const localBin = path.join(__dirname, "bin", "cloudflared");
+  const bin = process.env.CLOUDFLARED_PATH || (fs.existsSync(localBin) ? localBin : "cloudflared");
+  let proc;
+  try {
+    proc = spawn(bin, ["tunnel", "--no-autoupdate", "--url", "http://localhost:" + PORT], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (e) {
+    return;
+  }
+  tunnelProc = proc;
+  let buffer = "";
+  const look = (chunk) => {
+    buffer += chunk.toString();
+    if (!publicUrl) {
+      const match = buffer.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+      if (match) {
+        publicUrl = match[0];
+        console.log("Public stream URL:       " + publicUrl + "/stream");
+        registerPublicStream();
+      }
+    }
+    if (buffer.length > 16000) buffer = buffer.slice(-4000);
+  };
+  proc.stdout.on("data", look);
+  proc.stderr.on("data", look);
+  proc.on("error", () => {
+    tunnelProc = null;
+    console.log("[tunnel] cloudflared not found - running on this computer only (no public https address).");
+  });
+  proc.on("exit", () => {
+    tunnelProc = null;
+  });
+}
 
 const wss = new WebSocketServer({ server });
 
@@ -173,13 +251,13 @@ wss.on("connection", (ws) => {
   let source = null;
 
   const ffmpeg = spawn(
-    "ffmpeg",
+    FFMPEG,
     ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-vn", "-c:a", "libmp3lame", "-b:a", BITRATE, "-f", "mp3", "pipe:1"],
     { stdio: ["pipe", "pipe", "pipe"] }
   );
 
   ffmpeg.on("error", (err) => {
-    console.error("[ffmpeg] " + err.message + " (is ffmpeg installed and on PATH?)");
+    console.error("[ffmpeg] " + err.message + " (ffmpeg was not found)");
     ws.close();
   });
   ffmpeg.stderr.on("data", (chunk) => process.stderr.write("[ffmpeg] " + chunk));
@@ -222,14 +300,24 @@ wss.on("connection", (ws) => {
 server.listen(PORT, () => {
   console.log(STATION_NAME + " Streamer " + require("./package.json").version);
   console.log("Broadcast relay address: ws://localhost:" + PORT);
-  console.log("Stream URL:              http://localhost:" + PORT + "/stream");
+  console.log("Local stream URL:        http://localhost:" + PORT + "/stream");
   console.log(ICECAST_URL ? "Also pushing to Icecast: " + ICECAST_URL : "Icecast push off (built-in stream only)");
+  startTunnel();
 });
+
+function stopTunnel() {
+  try {
+    if (tunnelProc) tunnelProc.kill("SIGTERM");
+  } catch (e) {}
+}
 
 process.on("SIGINT", () => {
   console.log("\nStopping streamer");
+  stopTunnel();
   try {
     server.close();
   } catch (e) {}
   process.exit(0);
 });
+
+process.on("exit", stopTunnel);

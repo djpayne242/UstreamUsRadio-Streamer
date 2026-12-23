@@ -7,13 +7,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-where ffmpeg >nul 2>nul
-if errorlevel 1 (
-  echo ffmpeg is not installed. In PowerShell run: winget install Gyan.FFmpeg
-  echo Then close this window and run this file again.
-  pause
-  exit /b 1
-)
 if not exist node_modules (
   echo Installing dependencies...
   call npm install
