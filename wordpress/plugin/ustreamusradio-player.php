@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UstreamUsRadio Player
  * Description: Live player for UstreamUsRadio: stream settings in the WordPress backend, sticky bottom bar, big play button and now-playing straight from the station app.
- * Version: 1.2.0
+ * Version: 1.2.1
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: UstreamUs Radio
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
 class UstreamUs_Radio_Player
 {
     const OPTION = 'ustreamus_radio_player';
-    const VERSION = '1.2.0';
+    const VERSION = '1.2.1';
     const DEFAULT_APP = 'https://stream-pro-radio.base44.app';
 
     public static function init()
@@ -161,8 +161,8 @@ class UstreamUs_Radio_Player
                     <tr>
                         <th scope="row"><label for="usrp-stream">Stream URL</label></th>
                         <td>
-                            <input id="usrp-stream" class="large-text" type="url" name="<?php echo esc_attr($opt); ?>[stream_url]" value="<?php echo esc_attr($s['stream_url']); ?>" placeholder="https://ustreamusradio.live:8000/stream" />
-                            <p class="description">The Icecast or Shoutcast mount the player plays. Leave empty to use the Stream URL saved in the station app (Settings → Live → Stream URL).</p>
+                            <input id="usrp-stream" class="large-text" type="url" name="<?php echo esc_attr($opt); ?>[stream_url]" value="<?php echo esc_attr($s['stream_url']); ?>" placeholder="http://localhost:8787/stream" />
+                            <p class="description">The stream the player plays, for example http://localhost:8787/stream (the UstreamUsRadio Streamer) or https://ustreamusradio.live/stream. Leave empty to use the Stream URL saved in the station app (Settings → Live → Stream URL).</p>
                         </td>
                     </tr>
                     <tr>
