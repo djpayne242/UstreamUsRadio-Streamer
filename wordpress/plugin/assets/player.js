@@ -7,8 +7,10 @@
   var streamUrl = String(bar.getAttribute("data-usrp-stream") || cfg.stream || "");
   var audio = new Audio();
   audio.preload = "none";
+  audio.setAttribute("playsinline", "");
   var want = false;
-  var retry = null;
+  var retryTimer = null;
+  var retryDelay = 3000;
   var startedAt = 0;
 
   document.body.classList.add("has-usrp");
@@ -24,6 +26,7 @@
 
   function setPlaying(on) {
     bar.classList.toggle("is-playing", on);
+    bar.classList.toggle("is-loading", on && !startedAt);
     var triggers = document.querySelectorAll("[data-usrp-toggle]");
     for (var i = 0; i < triggers.length; i++) {
       triggers[i].classList.toggle("is-playing", on);
@@ -31,45 +34,100 @@
     }
   }
 
-  function start() {
-    if (!streamUrl) {
-      setText("[data-usrp-artist]", "Stream address not set");
+  function blockedByMixedContent(url) {
+    return window.location.protocol === "https:" && /^http:\/\//i.test(url);
+  }
+
+  function fetchStream() {
+    if (!appUrl) return Promise.resolve("");
+    return fetch(appUrl + "/api/public-routes/now", { cache: "no-store" })
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (data) {
+        return data && data.streamUrl ? String(data.streamUrl) : "";
+      })
+      .catch(function () {
+        return "";
+      });
+  }
+
+  function playStream() {
+    if (!streamUrl) return;
+    if (blockedByMixedContent(streamUrl)) {
+      want = false;
+      setPlaying(false);
+      setText("[data-usrp-artist]", "This page is https, so the stream address must start with https too");
       return;
     }
-    want = true;
-    clearTimeout(retry);
-    audio.src = streamUrl + (streamUrl.indexOf("?") === -1 ? "?" : "&") + "t=" + Date.now();
+    clearTimeout(retryTimer);
+    audio.src = streamUrl;
+    audio.load();
     var p = audio.play();
     if (p && p.catch) {
       p.catch(function (err) {
         if (err && err.name === "NotAllowedError") {
           want = false;
           setPlaying(false);
+        } else if (err && err.name !== "AbortError") {
+          scheduleRetry();
         }
       });
     }
+  }
+
+  function start() {
+    want = true;
+    startedAt = 0;
+    retryDelay = 3000;
     setPlaying(true);
+    if (streamUrl) {
+      playStream();
+      return;
+    }
+    setText("[data-usrp-artist]", "Connecting to the station…");
+    fetchStream().then(function (url) {
+      if (!want) return;
+      if (url) {
+        streamUrl = url;
+        playStream();
+      } else {
+        want = false;
+        setPlaying(false);
+        setText("[data-usrp-artist]", "No stream address yet. Set one in UstreamUsRadio → Player Settings.");
+      }
+    });
   }
 
   function stop() {
     want = false;
-    clearTimeout(retry);
+    clearTimeout(retryTimer);
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
+    startedAt = 0;
     setPlaying(false);
   }
 
-  function again() {
+  function scheduleRetry() {
     if (!want) return;
-    clearTimeout(retry);
-    retry = setTimeout(start, 3000);
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () {
+      if (want) playStream();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 15000);
   }
 
-  audio.addEventListener("error", again);
-  audio.addEventListener("ended", again);
+  audio.addEventListener("error", scheduleRetry);
+  audio.addEventListener("ended", scheduleRetry);
+  audio.addEventListener("stalled", scheduleRetry);
   audio.addEventListener("playing", function () {
     startedAt = Date.now();
+    retryDelay = 3000;
+    bar.classList.remove("is-loading");
+  });
+  audio.addEventListener("waiting", function () {
+    bar.classList.add("is-loading");
   });
   audio.addEventListener("pause", function () {
     if (!want) startedAt = 0;
@@ -117,14 +175,14 @@
       try {
         audio.currentTime = 0;
       } catch (e) {}
-      start();
+      playStream();
     });
   }
 
   var next = $("[data-usrp-next]");
   if (next) {
     next.addEventListener("click", function () {
-      if (want) start();
+      if (want) playStream();
     });
   }
 
