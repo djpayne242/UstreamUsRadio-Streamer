@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UstreamUsRadio Player
  * Description: Live player for UstreamUsRadio: stream settings in the WordPress backend, sticky bottom bar, big play button and now-playing straight from the station app.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 5.0
  * Requires PHP: 7.4
  * Author: UstreamUs Radio
@@ -14,14 +14,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class UstreamusRadio_Player
+class UstreamUs_Radio_Player
 {
     const OPTION = 'ustreamus_radio_player';
-    const VERSION = '1.1.0';
+    const VERSION = '1.2.0';
     const DEFAULT_APP = 'https://stream-pro-radio.base44.app';
 
     public static function init()
     {
+        // An older single-file copy of this plugin may still be active; let it run alone.
+        if (class_exists('UstreamusRadio_Player')) {
+            return;
+        }
         add_action('admin_menu', array(__CLASS__, 'adminMenu'));
         add_action('admin_init', array(__CLASS__, 'registerSettings'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'assets'));
@@ -223,7 +227,7 @@ class UstreamusRadio_Player
                         <td>
                             <?php if ($effective) { ?>
                                 <code><?php echo esc_html($effective); ?></code>
-                                <em>(<?php echo $s['stream_url'] !== '' ? 'set here in WordPress' : 'from the app'); ?>)</em>
+                                <em>(<?php echo $s['stream_url'] !== '' ? 'set here in WordPress' : 'from the app'; ?>)</em>
                             <?php } else { ?>
                                 <span style="color:#b32d2e">No stream address yet.</span>
                             <?php } ?>
@@ -313,6 +317,9 @@ class UstreamusRadio_Player
 
     public static function renderPlayer()
     {
+        if (class_exists('UstreamusRadio_Player')) {
+            return;
+        }
         $s = self::settings();
         if (empty($s['show_bar'])) {
             return;
@@ -322,8 +329,11 @@ class UstreamusRadio_Player
 
     public static function shortcode()
     {
+        if (class_exists('UstreamusRadio_Player')) {
+            return '';
+        }
         return self::playerHtml();
     }
 }
 
-UstreamusRadio_Player::init();
+UstreamUs_Radio_Player::init();
