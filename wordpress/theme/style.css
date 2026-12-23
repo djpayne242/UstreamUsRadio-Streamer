@@ -1,9 +1,9 @@
 /*
-Theme Name: UstreamUsRadio Theme 1.0.0
+Theme Name: UstreamUsRadio Theme 1.0.1
 Theme URI: https://ustreamusradio.live
 Author: UstreamUs Radio
 Description: Radio station theme for UstreamUsRadio: dark city hero, oversized station title, live schedule, shows and a sticky player (UstreamUsRadio Player plugin).
-Version: 1.0.0
+Version: 1.0.1
 Requires at least: 5.0
 Requires PHP: 7.4
 License: GPL-2.0-or-later
@@ -38,6 +38,8 @@ button { font-family: inherit; }
 /* Header */
 .usr-head { position: fixed; top: 0; left: 0; right: 0; z-index: 60; transition: background 0.25s ease, box-shadow 0.25s ease; }
 .usr-head.is-stuck { background: rgba(6, 6, 6, 0.94); backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08); }
+body.admin-bar .usr-head { top: 32px; }
+@media screen and (max-width: 782px) { body.admin-bar .usr-head { top: 46px; } }
 .usr-head__in { display: flex; align-items: center; gap: 22px; max-width: 1320px; margin: 0 auto; padding: 18px 24px; }
 .usr-logo { display: flex; align-items: baseline; gap: 7px; font-weight: 900; font-size: 21px; letter-spacing: 0.03em; text-transform: uppercase; color: #fff; }
 .usr-logo img { max-height: 48px; width: auto; }
